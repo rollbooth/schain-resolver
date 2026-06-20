@@ -1,0 +1,17 @@
+[package]
+name = "schain-resolver"
+version = "0.1.0"
+edition = "2021"
+authors = ["T. Parker"]
+description = "Resolve symlink chains and report cycles"
+license = "MIT"
+
+[lib]
+name = "schain"
+path = "src/lib.rs"
+
+[[bin]]
+name = "schain"
+path = "src/main.rs"
+
+[dependencies]
