@@ -120,3 +120,70 @@ fn normalize(path: &Path) -> PathBuf {
     }
     if out.as_os_str().is_empty() { PathBuf::from(".") } else { out }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{normalize, resolve_chain, ResolveError};
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn normalizes_dot_segments() {
+        assert_eq!(normalize(Path::new("a/./b/../c")), PathBuf::from("a/c"));
+        assert_eq!(normalize(Path::new("../a")), PathBuf::from("../a"));
+    }
+
+    #[cfg(unix)]
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("schain-{}-{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn follows_relative_chain() {
+        use std::os::unix::fs::symlink;
+        let dir = scratch("relative");
+        let real = dir.join("real.txt");
+        fs::write(&real, b"payload").unwrap();
+        let b = dir.join("b");
+        let a = dir.join("a");
+        symlink("real.txt", &b).unwrap();
+        symlink("b", &a).unwrap();
+        let resolution = resolve_chain(&a, 8).unwrap();
+        assert_eq!(resolution.target, real);
+        assert_eq!(resolution.hops, 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reports_cycle() {
+        use std::os::unix::fs::symlink;
+        let dir = scratch("cycle");
+        let a = dir.join("a");
+        let b = dir.join("b");
+        symlink("b", &a).unwrap();
+        symlink("a", &b).unwrap();
+        let error = resolve_chain(&a, 8).unwrap_err();
+        assert!(matches!(error, ResolveError::Cycle { .. }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stops_at_hop_limit() {
+        use std::os::unix::fs::symlink;
+        let dir = scratch("limit");
+        let real = dir.join("real");
+        let c = dir.join("c");
+        let b = dir.join("b");
+        let a = dir.join("a");
+        fs::write(&real, b"x").unwrap();
+        symlink("real", &c).unwrap();
+        symlink("c", &b).unwrap();
+        symlink("b", &a).unwrap();
+        let error = resolve_chain(&a, 2).unwrap_err();
+        assert!(matches!(error, ResolveError::TooDeep { limit: 2, .. }));
+    }
+}
